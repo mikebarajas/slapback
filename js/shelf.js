@@ -71,9 +71,9 @@ async function download(song, url, show, signal) {
 /* ---- playing one off the shelf ---------------------------------------- */
 
 async function playSong(song) {
-  const signal = clearStage(song.title, `${song.artist}. Fetching the tape.`, openShelf, song);
+  const signal = clearStage(song.title, `${song.artist}. Fetching the tape.`, browse, song);
   prefs.last = song.id; keep();
-  const lost = (head, text) => { if (!signal.aborted) card(head, text, [['Try again', () => playSong(song), 'main'], ['Pick another', openShelf, 'back']]); };
+  const lost = (head, text) => { if (!signal.aborted) card(head, text, [['Try again', () => playSong(song), 'main'], ['Pick another', browse, 'back']]); };
   let bytes, buffer;
   try { bytes = await fetchSong(song, (got, size) => { if (!signal.aborted) progress(Math.min(.7, .7 * got / (size || 7e6))); }, signal); }
   catch (e) {
@@ -91,27 +91,29 @@ async function playSong(song) {
 /* ---- the shelf itself --------------------------------------------------- */
 
 const shelfUp = () => !$('shelf').hidden;
+const browse = () => PHONE ? quit() : openShelf();      // back to where songs are picked
 const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const tapes = [];              // { song, button, best }
 
 function buildShelf() {
   echo($('shelfname'));
   const bands = ['--cherry', '--gold', '--sea', '--pink'], artists = [...new Set(SONGS.map(s => s.artist))];
-  for (const song of SONGS) {
+  for (const song of PHONE ? TAPES : SONGS) {
     const li = document.createElement('li'), button = document.createElement('button');
     button.className = 'tape';
     button.innerHTML = '<b></b><span></span><em></em><i></i>';
     const [title, artist, best, length] = button.children;
     title.textContent = song.title; artist.textContent = song.artist; length.textContent = mmss(song.secs);
-    button.style.setProperty('--c', `var(${bands[artists.indexOf(song.artist) % bands.length]})`);
-    button.onclick = () => playSong(song);
+    button.style.setProperty('--c', `var(${bands[(artists.indexOf(song.artist) + 4) % 4]})`);
+    button.onclick = () => PHONE ? loadTape(song) : playSong(song);
     li.append(button); $(song.rack).append(li);
     tapes.push({ song, button, best });
   }
   levelPicker($('shelflevels'), 'sl');
   showBests();
   $('shelfback').onclick = closeShelf;
-  $('lucky').onclick = () => playSong(SONGS[Math.random() * SONGS.length | 0]);
+  for (const rack of ['rock', 'metal']) $('to-' + rack).onclick = () => $(rack).parentNode.scrollIntoView({ behavior: CALM ? 'auto' : 'smooth' });
+  $('lucky').onclick = () => { const song = SONGS[Math.random() * SONGS.length | 0]; PHONE ? loadTape(song, true) : playSong(song); };
   $('records').innerHTML = Object.keys(RECORDS).map(r => `<li>${credit(r)}</li>`).join('');
 }
 /* Who made a record and what they allow, with links to both. */
@@ -121,7 +123,7 @@ function credit(record) {
 }
 function showBests() {
   for (const t of tapes) {
-    const v = prefs.best[`song:${t.song.id}|${prefs.level}`];
+    const v = prefs.best[keyOf(t.song) + '|' + prefs.level];
     t.best.textContent = v ? v.toLocaleString() : '';
     t.best.title = v ? 'Your best on ' + LEVELS[prefs.level].name : '';
   }
@@ -130,7 +132,7 @@ function openShelf() {
   if (mode !== 'title') quit();
   showBests();
   $('shelf').hidden = false; $('title').inert = true;
-  const last = tapes.find(t => t.song.id === prefs.last);
+  const last = tapes.find(t => PHONE ? t.song === TAPES[loaded] : t.song.id === prefs.last);
   if (last) last.button.scrollIntoView({ block: 'center' }); else $('shelf').scrollTop = 0;
   (last || tapes[0]).button.focus({ preventScroll: true });
   spare();
@@ -152,12 +154,10 @@ function cassette(song) {
     <path d="M42 62 H358 M42 88 H358" stroke="${line}" stroke-width="1.5"/>
     <text x="44" y="56" font-family="Shrikhand, Georgia, serif" font-size="${Math.min(29, 560 / t.length).toFixed(1)}" fill="${text}">${safe(t)}</text>
     <text x="44" y="82" font-family="Archivo, Arial, sans-serif" font-weight="600" font-size="16" fill="${text}">${safe(a)}</text>
-    <clipPath id="onlabel"><rect x="27" y="98" width="346" height="78"/></clipPath>
-    <g clip-path="url(#onlabel)">${['#ec4a2f', '#f7a420', '#fbeecb', '#37bfae', '#f087bd'].map((c, i) => `<rect x="27" y="${98 + i * 15.6}" width="346" height="16" fill="${c}"/>`).join('')}</g>
+    ${['#ec4a2f', '#f7a420', '#fbeecb', '#37bfae', '#f087bd'].map((c, i) => `<rect x="27" y="${98 + i * 15.6}" width="346" height="${i < 4 ? 16 : 15.6}" fill="${c}"/>`).join('')}
     <rect x="88" y="104" width="224" height="66" rx="33" fill="${shell}"/>
-    <clipPath id="window"><rect x="164" y="116" width="72" height="42" rx="4"/></clipPath>
     <rect x="164" y="116" width="72" height="42" rx="4" fill="#0b0a09"/>
-    <g clip-path="url(#window)"><circle cx="124" cy="137" r="74" fill="#5a3823"/><circle cx="276" cy="137" r="44" fill="#5a3823"/></g>
+    <svg x="164" y="116" width="72" height="42" viewBox="164 116 72 42"><circle cx="124" cy="137" r="74" fill="#5a3823"/><circle cx="276" cy="137" r="44" fill="#5a3823"/></svg>
     ${hub(124)}${hub(276)}
   </svg>`;
 }
