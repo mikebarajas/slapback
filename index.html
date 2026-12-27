@@ -161,6 +161,7 @@ kbd { display: inline-block; min-width: 1.75em; padding: 1px 7px; border-radius:
 #pocket header { grid-area: head; display: flex; justify-content: space-between; align-items: center; padding: 0 20px; }
 #pocket h1 { --size: clamp(42px, 13.5vw, 68px); }
 #p-axe { min-height: 44px; padding: 6px 0; font-size: 14px; }
+#p-sorry { grid-area: win; padding: 0 20px; }
 /* The stripes on every label run on across the whole player, as if the tapes were cut from one long roll. */
 #window { grid-area: win; position: relative; align-self: center; height: calc(var(--ch) + 40px); }
 #window::before { content: ""; position: absolute; inset: calc(20px + var(--ch) * .3858) 0 auto; height: calc(var(--ch) * .3071); background: linear-gradient(var(--cherry) 20%, var(--gold) 0 40%, var(--bone) 0 60%, var(--sea) 0 80%, var(--pink) 0); }
@@ -197,6 +198,7 @@ kbd { display: inline-block; min-width: 1.75em; padding: 1px 7px; border-radius:
 </style>
 <main id="pocket" class="ph">
   <header><h1 class="echo">Slapback</h1><button id="p-axe" class="link" hidden></button></header>
+  <p id="p-sorry" class="lead" hidden></p>
   <div id="window"><ol id="reels"></ol></div>
   <div id="p-info"><div id="p-best" class="wheels" aria-hidden="true"></div><p id="p-bestline"></p><p id="p-length"></p></div>
   <div id="p-level"><fieldset id="p-levels" class="levels"><legend>Level</legend></fieldset><p id="p-hint" class="fine"></p></div>
@@ -561,6 +563,6 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 34px; background: lin
 <script src="js/pocket.js?v=264fd592"></script>
 <script src="js/tilt.js?v=f121393e"></script>
 <script src="js/calibrate.js?v=bba0aab9"></script>
-<script src="js/app.js?v=588106ce"></script>
+<script src="js/app.js?v=227ddc4f"></script>
 </body>
 </html>
