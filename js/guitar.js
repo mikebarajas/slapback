@@ -118,6 +118,7 @@ function role(r, on, perf, s) {
   if (s !== lead && perf - spoke < 250) return;
   lead = s; spoke = perf;
   if (s.layout.guitar && s !== axe) { axe = s; guitarNews(); }
+  if (mode === 'cal') { if (on && perf > calm) calRole(r, perf, s); return; }
   if (mode === 'play') {
     const from = s.layout.guitar ? 'guitar' : 'pad';
     if (r.startsWith('lane') || r === 'push') act(r, on, perf, from);
@@ -161,12 +162,14 @@ function choices() {
   const seen = (id, what = 'button') => [...$(id).querySelectorAll(what)].filter(e => e.offsetParent && !e.disabled);
   if (!$('tuner').hidden) return seen('tuner');
   if (!$('card').hidden) return mode === 'busy' && !answers() ? [] : seen('cardrow');
+  if (mode === 'cal') return seen('cal');
   if (!$('settings').hidden) return seen('settings', 'button, input[type=checkbox]');
   if (shelfUp()) return [$('lucky'), ...tapes.map(t => t.button)];
   return mode === 'results' ? seen('results') : mode === 'title' ? seen('title') : [];
 }
 const bigOne = list => list.find(e => e.classList.contains('main')) || list[0];
 function moveTo(step, quick) {
+  if (atHome()) return windTo(aim + step, quick);
   const list = choices(), at = list.indexOf(document.activeElement);
   if (!list.length) return;
   const el = at < 0 ? bigOne(list) : list[clamp(at + step, 0, list.length - 1)];
@@ -176,6 +179,7 @@ function moveTo(step, quick) {
 }
 /* Press what is lit up, or the big button if nothing is. */
 function choose(big) {
+  if (atHome()) return playLoaded();
   const list = choices(), here = document.activeElement;
   if (!list.length) return;
   const el = list.includes(here) && !(big && list.some(e => e.classList.contains('main'))) ? here : bigOne(list);
@@ -240,7 +244,7 @@ function heard(code, s) {
   $('tunehead').textContent = 'In tune';
   $('tunetext').textContent = 'Strum to move around, green to pick, red to go back.';
   $('tunenote').textContent = (navigator.userActivation?.hasBeenActive === false ? `${TOUCH ? 'Tap' : 'Click'} the page once before you play, because browsers stay silent until you do. ` : '')
-    + 'In a song, lift the neck to saturate and shake the whammy on long notes.';
+    + 'In a song, lift the neck for star power and shake the whammy on long notes.';
   [...$('lamps').children].forEach(l => { l.className = 'on'; });
   $('tuneskip').textContent = mode === 'paused' ? 'Carry on' : 'Pick a song'; $('tuneskip').className = 'main'; $('tuneagain').hidden = false;
 }
@@ -249,7 +253,7 @@ function endTuning(pick) {
   tuning = null;
   $('tuner').hidden = true;
   guitarNews();
-  if (pick) { $('settings').hidden = true; if (mode === 'paused') resume(); else openShelf(); }
+  if (pick) { $('settings').hidden = true; if (mode === 'paused') resume(); else browse(); }
 }
 
 /* Say on the title screen and in the settings how the guitar is doing. */
@@ -258,6 +262,7 @@ function guitarNews() {
   $('axeline').textContent = tuned ? `${named} is in tune.` : axe ? `${named} is plugged in.` : `Got a guitar controller? ${TOUCH ? 'Pair it' : 'Plug it in'} and press a fret.`;
   $('axenow').textContent = tuned ? `${named} is plugged in and in tune.` : axe ? `${named} is plugged in but not in tune yet.` : 'None yet. Browsers only notice one after you press something on it.';
   $('tunein').textContent = tuned ? 'Tune it again' : 'Tune up';
-  $('tunein').hidden = !axe;
+  $('tunein').hidden = $('p-axe').hidden = !axe;
+  $('p-axe').textContent = tuned ? 'Guitar in tune' : 'Tune the guitar';
   document.body.classList.toggle('axe', !!axe);
 }
