@@ -16,6 +16,7 @@ const LANE_COLORS = {
   4: ['#ec4a2f', '#f7a420', '#fbeecb', '#37bfae'],
   5: ['#ec4a2f', '#f7a420', '#fbeecb', '#37bfae', '#f087bd'],
 };
+const FRET_COLORS = ['#3fb45c', '#e63f2f', '#f7cf2f', '#3b8cf0', '#f58126'];     // the same as on a plastic guitar's neck
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 const PATH_GLSL = `#version 300 es
@@ -163,9 +164,9 @@ class Stage {
     this.setLanes(4);
   }
 
-  setLanes(k) {
+  setLanes(k, frets = false) {
     this.lanes = k;
-    this.colors = LANE_COLORS[k].map(rgb);
+    this.colors = (frets ? FRET_COLORS.slice(0, k) : LANE_COLORS[k]).map(rgb);
     this.flatColors = new Float32Array(15);
     this.colors.forEach((c, i) => this.flatColors.set(c, i * 3));
   }
@@ -258,14 +259,15 @@ class Stage {
   }
 
   /* A length of colored tape for a held note. */
-  strip(lane, u0, u1, c, { alpha = 1, wide = .15, live = 0 } = {}) {
+  strip(lane, u0, u1, c, { alpha = 1, wide = .15, live = 0, sway = 0, phase = 0 } = {}) {
     if (u1 <= u0) return;
     const X = this.laneX(lane), hw = 2 / this.lanes * (wide + live * .03), cut = hw * .5;
-    const steps = Math.max(1, Math.ceil((u1 - u0) / .22)), pale = c.map(v => v + (1 - v) * (.25 + live * .4));
+    const steps = Math.max(1, Math.ceil((u1 - u0) / (sway ? .08 : .22))), pale = c.map(v => v + (1 - v) * (.25 + live * .4));
     // Two passes, so no edge of the wide layer lands on top of the narrow one.
     for (const [w, lift, col, a] of [[hw, .012, c, .94], [hw * .28, .014, pale, .85]]) for (let i = 0; i < steps; i++) {
       const p = u0 + (u1 - u0) * i / steps, q = u0 + (u1 - u0) * (i + 1) / steps, e = i === steps - 1 ? cut * w / hw : 0;
-      this.quad([[X - w, p, lift], [X + w, p, lift], [X + w, q + e, lift], [X - w, q - e, lift]], col, a * alpha);
+      const P = X + sway * Math.sin(p * 7 - phase), Q = X + sway * Math.sin(q * 7 - phase);     // shaken by the whammy
+      this.quad([[P - w, p, lift], [P + w, p, lift], [Q + w, q + e, lift], [Q - w, q - e, lift]], col, a * alpha);
     }
   }
 
