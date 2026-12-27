@@ -787,7 +787,8 @@ try {
   showPocket();
 } catch (e) {
   console.error(e);
-  $('title').querySelector('.lead').textContent = 'Slapback needs WebGL 2 to draw the tape, and this browser has it switched off. Turn on hardware acceleration or try another browser.';
-  for (const id of ['songs', 'other', 'axebox', 'keys']) $(id).hidden = true;
-  $('p-hint').textContent = $('title').querySelector('.lead').textContent;
+  const why = 'Slapback needs WebGL 2 to draw the tape, and this browser has it switched off. Turn on hardware acceleration or try another browser.';
+  for (const id of ['songs', 'other', 'axebox', 'window', 'p-info', 'p-level', 'keys']) $(id).hidden = true;
+  $('title').querySelector('.lead').textContent = $('p-sorry').textContent = why;
+  $('p-sorry').hidden = false;
 }
