@@ -52,10 +52,12 @@ function recognise(s) {
 }
 function askAbout(s) {
   s.ask = false;
+  if (mode === 'play') pause();
   if (s.layout.guitar) return tuneUp(s);
+  const answered = () => { hideCard(); if (mode === 'paused') pauseCard(); };
   card('Is that a guitar?', 'Something with buttons was just plugged in. Strum to choose, then press a fret.', [
-    ['Yes, a guitar', () => { hideCard(); s.layout.guitar = true; axe = s; tuneUp(s); }, 'main'],
-    ['No, a gamepad', () => { hideCard(); prefs.pads[padKey(s)] = { guitar: false }; keep(); }, 'back']]);
+    ['Yes, a guitar', () => { answered(); s.layout.guitar = true; axe = s; tuneUp(s); }, 'main'],
+    ['No, a gamepad', () => { answered(); prefs.pads[padKey(s)] = { guitar: false }; keep(); }, 'back']]);
   wondering = true;
 }
 
@@ -100,7 +102,7 @@ function pollPads(perf) {
       continue;
     }
     if (s.ask && axe && axe !== s && prefs.pads[padKey(axe)]?.lanes) s.ask = false;         // one guitar in tune is enough
-    if (s.ask && !wondering && $('tuner').hidden && !['play', 'busy', 'paused'].includes(mode)) { askAbout(s); continue; }
+    if (s.ask && !wondering && $('tuner').hidden && mode !== 'busy') { askAbout(s); continue; }
     const was = s.down, now = s.down = rolesOn(pad, s, perf);
     for (const r of now) if (!was.has(r)) role(r, true, perf, s);
     for (const r of was) if (!now.has(r)) role(r, false, perf, s);
@@ -127,7 +129,7 @@ function role(r, on, perf, s) {
   if (r === 'up' || r === 'stickup') { moveTo(-1); s.again = perf + 380; }
   else if (r === 'down' || r === 'stickdown') { moveTo(1); s.again = perf + 380; }
   else if (r === 'lane0' || (wondering && r.startsWith('lane'))) choose();
-  else if (r === 'lane1') { if (mode === 'paused') resume(); else if (mode !== 'busy' || answers()) stepBack(); }
+  else if (r === 'lane1') { if (mode === 'paused' && $('tuner').hidden) resume(); else if (mode !== 'busy' || answers()) stepBack(); }
   else if (r === 'lane2') { if (mode === 'title' && $('card').hidden && $('tuner').hidden && $('settings').hidden) nextLevel(); }
   else if (r === 'pause') choose(true);
 }
@@ -240,14 +242,14 @@ function heard(code, s) {
   $('tunenote').textContent = (navigator.userActivation?.hasBeenActive === false ? `${TOUCH ? 'Tap' : 'Click'} the page once before you play, because browsers stay silent until you do. ` : '')
     + 'In a song, lift the neck to saturate and shake the whammy on long notes.';
   [...$('lamps').children].forEach(l => { l.className = 'on'; });
-  $('tuneskip').textContent = 'Pick a song'; $('tuneskip').className = 'main'; $('tuneagain').hidden = false;
+  $('tuneskip').textContent = mode === 'paused' ? 'Carry on' : 'Pick a song'; $('tuneskip').className = 'main'; $('tuneagain').hidden = false;
 }
 function endTuning(pick) {
   if (tuning?.from) tuning.from.ask = false;
   tuning = null;
   $('tuner').hidden = true;
   guitarNews();
-  if (pick) { $('settings').hidden = true; openShelf(); }
+  if (pick) { $('settings').hidden = true; if (mode === 'paused') resume(); else openShelf(); }
 }
 
 /* Say on the title screen and in the settings how the guitar is doing. */
