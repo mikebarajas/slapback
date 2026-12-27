@@ -7,7 +7,8 @@ const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
+const TOUCH = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPod|Mobile/.test(navigator.userAgent);   // asking about hover as well would miss some phones that claim to have a mouse
+const PHONE = document.documentElement.classList.contains('phone');      // set at the top of the page: which of the two layouts is this?
 const ANDROID = /android/i.test(navigator.userAgent);
 const HUES = ['--cherry', '--gold', '--bone', '--sea', '--pink'];
 
@@ -15,7 +16,7 @@ const HUES = ['--cherry', '--gold', '--bone', '--sea', '--pink'];
 
 const KEYS = { 3: ['KeyD', 'KeyF', 'KeyJ'], 4: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], 5: ['KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK'] };
 const STRUM = ['Enter', 'ArrowDown', 'ArrowUp', 'ShiftRight'];
-const prefs = { level: 'medium', speed: 1, hit: 0, sync: 0, vol: .9, strum: false, muffle: true, video: true, full: true, bot: false, keys: {}, pads: {}, best: {}, takes: {}, last: '' };
+const prefs = { level: 'medium', speed: 1, hit: 0, sync: 0, vol: .9, strum: false, muffle: true, video: true, full: true, bot: false, tilt: true, lean: 20, buzz: true, keys: {}, pads: {}, best: {}, takes: {}, last: '' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('slapback') || '{}')); } catch { /* private window */ }
 const keep = () => { try { localStorage.setItem('slapback', JSON.stringify(prefs)); } catch { /* fine without */ } };
 if (!LEVELS[prefs.level]) prefs.level = 'medium';
@@ -24,7 +25,7 @@ if (!LEVELS[prefs.level]) prefs.level = 'medium';
 
 const deck = new Deck();
 let stage = null;
-let mode = 'title';           // title (with or without the shelf over it), busy, play, paused, results
+let mode = 'title';           // title (with or without the shelf over it), busy, play, paused, results, cal
 let view = 0;                 // camera: 0 on the title screen, 1 in play
 let song = null;              // what is on the tape now
 let loading = null;           // set while a song is on its way, so it can be called off
@@ -36,7 +37,7 @@ const lit = new Float32Array(5), flash = new Float32Array(5);
 let beams = [], sparks = [], hotGlow = 0, thump = 0, bend = 0;
 
 const level = () => LEVELS[prefs.level];
-const songTime = perf => deck.hearing(perf) - song.zero - prefs.sync / 1000;
+const songTime = perf => deck.hearing(perf) - song.zero - (song.sync ?? prefs.sync) / 1000;
 
 /* What is the player holding? Whatever was played last: touch, keys, guitar, or pad for a plain gamepad. */
 let hands = TOUCH ? 'touch' : 'keys';
@@ -46,7 +47,6 @@ function inHand(now, anyway) {
   if (hands === now && !anyway) return;
   hands = now;
   if (song) song.take.strum = strumming();
-  stage?.setLanes(stage.lanes, hands === 'guitar');
   labelKeys(); keyText();
 }
 
@@ -71,15 +71,18 @@ function writeChart(s, until, ms = 1e9) {
 const events = {
   hit(n, grade, off) {
     const c = stage.colors[n.lane];
-    flash[n.lane] = 1;
+    flash[n.lane] = 1; if (hands === 'touch') buzz(9);
     beams.push({ lane: n.lane, age: 0, big: grade === 'perfect' });
-    if (!CALM) for (let i = 0; i < (grade === 'perfect' ? 16 : 7); i++) sparks.push({ x: stage.laneX(n.lane) + (Math.random() - .5) * .2, u: 0, l: .08, vx: (Math.random() - .5) * 1.5, vu: Math.random() * .8 - .1, vl: 1 + Math.random() * 2.6, age: 0, life: .3 + Math.random() * .3, w: .006 + Math.random() * .016, c });
+    if (!CALM) for (let i = 0; i < (grade === 'perfect' ? 16 : 7); i++) {
+      const a = Math.random() * 6.283, r = stage.size * (.3 + Math.random() * .5), v = Math.random();
+      sparks.push({ x: stage.laneX(n.lane) + Math.cos(a) * r, u: Math.sin(a) * r * stage.flat, l: .05, vx: Math.cos(a) * (.3 + v), vu: Math.sin(a) * .5, vl: 1.1 + Math.random() * 2.6, age: 0, life: .3 + Math.random() * .3, w: .011 + Math.random() * .017, c });
+    }
     events.better(n, grade, off);
   },
   better(n, grade, off) { call(grade === 'perfect' ? 'Perfect' : off < 0 ? 'Early' : 'Late', grade === 'perfect' ? HUES[1] : HUES[3]); },
   miss() { if (prefs.muffle) deck.dropout(); call('Miss', HUES[0]); },
   stray() { if (prefs.muffle) deck.dropout(); },
-  hot(on) { deck.saturate(on); if (on) call('Saturated', HUES[0]); },
+  hot(on) { deck.saturate(on); if (on) { call('Star power', HUES[0]); buzz([25, 40, 60]); } },
 };
 
 /* ---- moving between screens --------------------------------------------- */
@@ -87,14 +90,17 @@ const events = {
 function go(next) {
   mode = next;
   const playing = next === 'play' || next === 'paused';
-  $('title').hidden = next !== 'title';
+  $('title').hidden = $('pocket').hidden = next !== 'title';      // the page shows only the one that fits the device
   if (next !== 'title') { $('shelf').hidden = true; $('title').inert = false; }
   $('hud').hidden = !playing;
   $('results').hidden = next !== 'results';
+  $('cal').hidden = next !== 'cal';
   if (next !== 'busy' && next !== 'paused') hideCard();
   document.body.classList.toggle('play', playing);
   $('labels').hidden = !playing;
-  if (next === 'title') { stage?.setLanes(5, hands === 'guitar'); song = null; beams = []; sparks = []; flash.fill(0); lit.fill(0); }
+  if (next === 'title') { stage?.setLanes(5, true); song = null; beams = []; sparks = []; flash.fill(0); lit.fill(0); showPocket(); }
+  if (next === 'play') settle();
+  steady(next === 'play');
   if (playing) { deck.volume(prefs.vol); document.activeElement?.blur?.(); labelKeys(); }
   stayAwake(next === 'play' || next === 'busy');
   spare();
@@ -102,6 +108,10 @@ function go(next) {
 let awake = null;
 async function stayAwake(on) {
   try { if (on && !awake) awake = await navigator.wakeLock?.request('screen'); else if (!on && awake) { const a = awake; awake = null; await a.release(); } } catch { awake = null; }
+}
+/* Tilting the phone must not turn the picture. */
+function steady(on) {
+  if (PHONE) try { if (on) screen.orientation.lock(screen.orientation.type).catch(() => {}); else screen.orientation.unlock(); } catch { /* not every browser can */ }
 }
 /* On a phone the game takes the whole screen. iPhones do not allow that, so there it simply does not happen. */
 function fillScreen() {
@@ -122,6 +132,7 @@ const progress = (v, text) => { $('bar').firstChild.style.width = v * 100 + '%';
 function stepBack() {
   if (binding) endBinding(false);
   else if (!$('tuner').hidden) endTuning();
+  else if (mode === 'cal') closeCal();
   else if (wondering) $('cardrow').querySelector('.back').click();
   else if (!$('settings').hidden) closeSettings();
   else if (shelfUp()) closeShelf();
@@ -156,7 +167,7 @@ function quit() {
   if (deck.ctx) { deck.halt(); deck.saturate(false); deck.wobble(0); }
   stopPicture(); go('title');
 }
-const newSong = () => song?.record ? openShelf() : quit();
+const newSong = () => song?.record ? browse() : quit();
 const failed = (head, text) => card(head, text, [['Back', quit, 'main back']]);
 function stopPicture() { picture?.stop(); picture = null; $('screen').hidden = $('shade').hidden = true; }
 
@@ -164,7 +175,7 @@ function stopPicture() { picture?.stop(); picture = null; $('screen').hidden = $
 
 let houseBuffer = null;
 async function playHouse() {
-  const signal = clearStage('Winding the tape', 'Slack Tide is played fresh by code. One moment.');
+  const signal = clearStage('Slack Tide', 'The house track, played fresh by code. One moment.', quit, HOUSETAPE);
   await wait(0); await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
   try {
     if (!houseBuffer) {
@@ -211,7 +222,7 @@ async function startBuffer(o) {
   o.listener.rewind();
   song = makeSong({ ...o, end: o.duration });
   writeChart(song, 12);                // the rest gets written while this plays
-  stage.setLanes(level().lanes, hands === 'guitar'); stage.wipe();
+  stage.setLanes(level().lanes); stage.wipe();
   prefs.takes[song.key] = (prefs.takes[song.key] || 0) + 1; keep();
   deck.saturate(false); deck.wobble(0);
   song.zero = deck.play(song.buffer, 0, 3.2);
@@ -241,7 +252,7 @@ function pause() {
   deck.brake(); deck.wobble(0);
   go('paused'); pauseCard();
 }
-const pauseCard = () => card('Tape stopped', 'It rewinds a little when you carry on.', [['Carry on', resume, 'main'], ['Start over', () => { fillScreen(); startBuffer(song); }], ['New song', newSong, 'back']]);
+const pauseCard = () => card('Tape stopped', 'It rewinds a little when you carry on.', [['Carry on', resume, 'main'], ['Start over', () => { fillScreen(); startBuffer(song); }], ['Calibrate', openCal], ['New song', newSong, 'back']]);
 async function resume() {
   fillScreen();
   await Promise.race([deck.power(), wait(400)]);
@@ -282,10 +293,10 @@ function songOver() {
   $('hist').innerHTML = bins.map((v, i) => `<i style="height:${100 * v / top}%;--c:var(${Math.abs(i - 12) <= 4 ? '--gold' : Math.abs(i - 12) <= 8 ? '--sea' : '--cherry'})"></i>`).join('');
   $('timing').hidden = k.offs.length < 8 || prefs.bot;
   const sorted = [...k.offs].sort((a, b) => a - b), mid = Math.round(1000 * (sorted[sorted.length >> 1] || 0));
-  $('bias').textContent = Math.abs(mid) < 6 ? 'Your timing is centred. Nothing to adjust.' : `You usually hit ${Math.abs(mid)} ms ${mid > 0 ? 'late' : 'early'}.`;
+  $('bias').textContent = Math.abs(mid) < 6 ? 'Your timing is centered. Nothing to adjust.' : `You usually hit ${Math.abs(mid)} ms ${mid > 0 ? 'late' : 'early'}.`;
   $('fix').hidden = $('timing').hidden || Math.abs(mid) < 6;
   $('fix').textContent = `Adjust timing by ${Math.abs(mid)} ms`;
-  $('fix').onclick = () => { prefs.hit = clamp(prefs.hit + mid, -150, 150); keep(); $('fix').hidden = true; $('bias').textContent = 'Adjusted. Hits like that now count as dead on.'; };
+  $('fix').onclick = () => { prefs.hit = clamp(prefs.hit + mid, -150, 250); keep(); $('fix').hidden = true; $('bias').textContent = 'Adjusted. Hits like that now count as dead on.'; };
 
   $('again').onclick = () => { fillScreen(); startBuffer(s); };
   $('home').onclick = newSong;
@@ -303,7 +314,8 @@ function camera(w, h) {
   const video = picture && prefs.video;
   const a = wide ? { cx: w * .745, half: Math.min(w * .225, h * .46), horizon: h * .15, head: h * .87 } : { cx: w * .5, half: w * .44, horizon: h * .005, head: h * .36 };
   const b = tall ? { cx: w * .5, half: w * .465, horizon: h * (video ? .24 : .19), head: h * .80 }
-    : { cx: w * .5, half: Math.min(w * (low ? .27 : .235), h * (low ? .56 : .50)), horizon: h * (video ? .28 : .17), head: h * .83 };
+    : PHONE && thumbsUp() ? { cx: w * .5, half: clamp(w * .5 - thumbRoom() - 16, w * .14, Math.min(w * .25, h * .56)), horizon: h * .14, head: h * .80 }
+    : { cx: w * .5, half: Math.min(w * (low ? .27 : .235), h * (low ? .56 : .50)), horizon: h * (video ? .28 : .17), head: h * (low ? .80 : .83) };
   const k = ease(view), o = {};
   for (const p in a) o[p] = mix(a[p], b[p], k);
   return o;
@@ -316,11 +328,11 @@ const DARK = [.17, .098, .065];
 function frame(perf) {
   requestAnimationFrame(frame);
   const real = (perf - lastFrame) / 1000, dt = Math.min(real, .05); lastFrame = perf;
-  if (shelfUp()) return;               // it covers everything, so save the battery
+  if (shelfUp() || (PHONE && mode === 'title')) return;      // nothing of the stage shows, so save the battery
   deck.tick(perf);
 
   const want = mode === 'title' ? 0 : 1;
-  view = CALM ? want : view + clamp(want - view, -dt * 1.7, dt * 1.7);
+  view = CALM || PHONE ? want : view + clamp(want - view, -dt * 1.7, dt * 1.7);
   stage.resize();
   const cam = camera(stage.w, stage.h); stage.look(cam);
   if (view !== want) placeLabels();
@@ -346,11 +358,12 @@ function frame(perf) {
     song.take.step(now - prefs.hit / 1000, dt, real > 1);
     if (now > song.end + .2) songOver();
   }
-  if (song) printRows(now, dt); else thump = 0;
+  if (song && mode === 'cal') { song.take.step(now, dt); thump = 0; if (now > song.duration - 2) runCal(cal.step); }
+  else if (song) printRows(now, dt); else thump = 0;
 
   draw(now, speed, reach, dt, video);
   if (video && picture) showPicture(perf); else if (!$('screen').hidden) $('screen').hidden = $('shade').hidden = true;
-  if (song) hud(now, dt, perf);
+  if (song && mode !== 'cal') (PHONE ? pocketHud : hud)(now, dt, perf);
 }
 
 /* Lay the spectrum on the tape a few seconds before it is needed. */
@@ -382,9 +395,10 @@ function draw(now, speed, reach, dt, video) {
   if (song) {
     const beats = song.listener.beats;
     if (song.listener.trust > .3) for (let i = beats.length - 1; i >= 0 && beats[i] > now - .1; i--) if (beats[i] < Math.min(far, song.end)) S.bar(u(beats[i]), .013, [1, .9, .68], .2 * haze(u(beats[i])));
-
-    // Notes far to near. Holds lie under everything.
-    const list = [];
+  }
+  S.pickup();
+  const list = [];
+  if (song) {
     for (let i = take.first; i < take.notes.length && take.notes[i].t < far; i++) list.push(take.notes[i]);
     for (const n of list) {
       if (!n.hold) continue;
@@ -395,47 +409,49 @@ function draw(now, speed, reach, dt, video) {
       else if (n.s === WAIT) S.strip(n.lane, u(n.t), Math.min(u(end), reach + 1), c, { alpha: haze(u(n.t)) });
       else S.strip(n.lane, Math.max(u(n.t), n.s === HIT ? 0 : -.3), u(end), c.map(v => v * .35 + .08), { alpha: .5 });
     }
-    for (let i = 0; i < S.lanes; i++) S.target(i, take.down[i], flash[i]);
-    for (let i = list.length - 1; i >= 0; i--) {
-      const n = list[i], v = u(n.t);
-      if (n.chord && i > 0 && list[i - 1].t === n.t && n.s === WAIT) {
-        const a = S.laneX(list[i - 1].lane), b = S.laneX(n.lane);
-        S.quad([[a, v - .02, .03], [b, v - .02, .03], [b, v + .02, .03], [a, v + .02, .03]], [1, .95, .82], .7 * haze(v));
-      }
-      if (n.s === WAIT) S.note(n.lane, v, S.colors[n.lane], { line: !(take.strum && n.hop), alpha: haze(v), T: take.strum && n.hop ? .05 : .075 });
-      else if (n.s === MISSED || n.s === SKIPPED) { const a = 1 - (now - n.t - .1) * 4; if (a > 0) S.note(n.lane, v, S.colors[n.lane].map(c => c * .35 + .12), { alpha: Math.min(.8, a), line: false }); }
+  }
+  for (let i = 0; i < S.lanes; i++) if (song?.solo === undefined || song.solo === i) S.target(i, lit[i], flash[i]);
+  S.turn('well', 'piston', 'rim');
+
+  // Notes, far to near.
+  for (let i = list.length - 1; i >= 0; i--) {
+    const n = list[i], v = u(n.t);
+    if (n.chord && i > 0 && list[i - 1].t === n.t && n.s === WAIT) {
+      const a = S.laneX(list[i - 1].lane), b = S.laneX(n.lane), h = S.size * S.flat * .16;
+      S.quad([[a, v - h, .02], [b, v - h, .02], [b, v + h, .02], [a, v + h, .02]], [1, .95, .82], .7 * haze(v));
     }
-  } else {
-    for (let i = 0; i < S.lanes; i++) S.target(i, false, 0);
-    if (mode === 'title') {
-      const b = now * 1.9, loop = Math.floor(b / 8) * 8;
-      for (let k = 2; k >= -1; k--) for (let i = PARADE.length - 1; i >= 0; i--) {
-        const v = (loop + k * 8 + PARADE[i][0] - b) / 1.9 * speed;
-        if (v > -.3 && v < reach + .5) S.note(PARADE[i][1], v, DARK, { alpha: v < 0 ? clamp(1 + v * 5, 0, 1) : 1 });
-      }
+    if (n.s === WAIT) S.note(n.lane, v, S.colors[n.lane], { alpha: haze(v), hammer: take.strum && n.hop ? 1 : 0, hot: hotGlow });
+    else if (n.s === MISSED || n.s === SKIPPED) { const a = 1 - (now - n.t - .1) * 4; if (a > 0) S.note(n.lane, v, S.colors[n.lane].map(c => c * .3 + .06), { alpha: Math.min(.8, a) }); }
+  }
+  if (mode === 'title') {
+    const b = now * 1.9, loop = Math.floor(b / 8) * 8;
+    for (let k = 2; k >= -1; k--) for (let i = PARADE.length - 1; i >= 0; i--) {
+      const v = (loop + k * 8 + PARADE[i][0] - b) / 1.9 * speed;
+      if (v > -.3 && v < reach + .5) S.note(PARADE[i][1], v, DARK, { alpha: v < 0 ? clamp(1 + v * 5, 0, 1) : 1 });
     }
   }
+  S.turn('note');
   S.roller();
 
   // Light thrown up by hits.
   for (const b of beams) {
     b.age += dt;
-    const k = 1 - b.age / (b.big ? .26 : .18), X = S.laneX(b.lane), w = 1.15 / S.lanes;
+    const k = 1 - b.age / (b.big ? .26 : .18), X = S.laneX(b.lane), w = S.size * 1.35, g = S.socket * (1.75 - .7 * k);
     if (k > 0) {
       S.glow(X - w, X + w, 0, 0, 0, (b.big ? 1.25 : .7) * (1.25 - k * .25), S.colors[b.lane], .75 * k, true);
-      S.glow(X - w * 1.25, X + w * 1.25, -.28, .28, .02, .02, [1, .95, .85], .6 * k, false);
+      S.blot(X, 0, g * 1.15, g * S.flat * 1.15, [1, .95, .85], .55 * k, 1);
+      S.blot(X, 0, g, g * S.flat, S.colors[b.lane].map(v => v * .6 + .4), .9 * k, 2);
     }
   }
   beams = beams.filter(b => b.age < .26);
   if (song) for (const n of take.notes.slice(take.first)) if (n.s === HOLDING) {
-    const X = S.laneX(n.lane), w = 1 / S.lanes, k = .5 + .2 * Math.sin(now * 40);
+    const X = S.laneX(n.lane), w = S.size * 1.15, k = .5 + .2 * Math.sin(now * 40);
     S.glow(X - w, X + w, 0, 0, 0, .55 + .15 * Math.sin(now * 23), S.colors[n.lane], k, true);
   } else if (n.t > now + .2) break;
   for (const p of sparks) {
     p.age += dt; p.x += p.vx * dt; p.u += p.vu * dt; p.l += p.vl * dt; p.vl -= 7.5 * dt;
-    // Clippings of tape, cut on the same slant as everything else.
-    const k = 1 - p.age / p.life, r = p.w, h = .011;
-    if (k > 0 && p.l > 0) S.quad([[p.x - r - h * .5, p.u, p.l - h], [p.x + r - h * .5, p.u, p.l - h], [p.x + r + h * .5, p.u, p.l + h], [p.x - r + h * .5, p.u, p.l + h]], p.c.map(v => v + (1 - v) * .35 * k), Math.min(1, k * 1.8));
+    const k = 1 - p.age / p.life, r = p.w * (.6 + .4 * k);
+    if (k > 0 && p.l > 0) S.glow(p.x - r, p.x + r, p.u, p.u, p.l - r, p.l + r, p.c.map(v => v + (1 - v) * .55 * k), Math.min(1, k * 2), false);
   }
   sparks = sparks.filter(p => p.age < p.life && p.l > 0);
   S.flush();
@@ -450,10 +466,9 @@ function showPicture(perf) {
 
 /* ---- instruments ------------------------------------------------------------------ */
 
-const WHEELS = 7;
-const shown = { digits: '', times: 0, streak: -1, clock: '', needle: -1, ready: null, count: null };
+const shown = { times: 0, streak: -1, clock: '', needle: -1, ready: null, count: null };
 function buildInstruments() {
-  $('wheels').innerHTML = Array.from({ length: WHEELS }, () => '<span><i>' + [...'0123456789'].join('\n') + '</i></span>').join('');
+  buildWheels($('wheels'));
   // The VU meter. Its needle is your charge, and the red is where tape starts to saturate.
   const at = (deg, r) => [120 + r * Math.sin(deg * Math.PI / 180), 146 - r * Math.cos(deg * Math.PI / 180)].map(v => v.toFixed(1)).join(' ');
   const marks = [[-46, '20'], [-31, '10'], [-21, '7'], [-13, '5'], [-6, '3'], [2, '0'], [17, '1'], [31, '2'], [46, '3']];
@@ -469,8 +484,7 @@ function buildInstruments() {
 let spin = 0;
 function hud(now, dt, perf) {
   const { take } = song;
-  const digits = String(Math.min(9999999, Math.round(take.score))).padStart(WHEELS, '0');
-  if (digits !== shown.digits) { [...digits].forEach((d, i) => { if (d !== shown.digits[i]) $('wheels').children[i].firstChild.style.setProperty('--d', d); }); shown.digits = digits; }
+  setWheels($('wheels'), take.score);
   const { times, streak } = take;
   if (times !== shown.times) { $('times').textContent = times + 'x'; $('times').style.color = `var(${take.hot > 0 ? '--cherry' : ['--bone', '--bone', '--gold', '--sea', '--pink'][Math.min(4, times)]})`; shown.times = times; }
   if (streak !== shown.streak) { $('streak').textContent = streak > 1 ? streak + ' in a row' : ''; shown.streak = streak; }
@@ -483,7 +497,7 @@ function hud(now, dt, perf) {
     shown.ready = ready; shown.hands = hands;
     $('vu').classList.toggle('ready', ready === 'ready' || ready === 'hot');
     $('face').setAttribute('fill', ready === 'hot' ? '#ffb86b' : '#fbeecb');
-    $('vuline').textContent = ready === 'hot' ? 'Saturated, double points' : ready === 'ready' ? { touch: 'Tap to saturate', keys: 'Space to saturate', guitar: 'Lift to saturate', pad: 'Select to saturate' }[hands] : 'Play clean to charge';
+    $('vuline').textContent = ready === 'hot' ? 'Star power, double points' : ready === 'ready' ? { touch: 'Tap for star power', keys: 'Space for star power', guitar: 'Lift for star power', pad: 'Select for star power' }[hands] : 'Play clean for star power';
   }
 
   const total = song.duration, done = clamp(now / total, 0, 1);
@@ -505,9 +519,11 @@ function call(text, hue) {
   const el = $('call');
   if (el.textContent !== text) el.textContent = text;
   el.style.setProperty('--hue', `var(${hue})`);
-  el.style.top = stage.cam.head - (stage.h > stage.w ? 150 : 140) + 'px';
+  // Beside the tape, not on it, where it would hide the notes that are coming.
+  const { cx, half, horizon, head } = stage.cam, y = head - 130;
+  if (!PHONE) { el.style.top = y - 24 + 'px'; el.style.right = stage.w - cx + half * (y - horizon) / (head - horizon) + 30 + 'px'; }
   callAnim?.cancel();
-  callAnim = el.animate([{ opacity: 1, transform: 'translate(-50%, 0) scale(1.08)' }, { opacity: 1, transform: 'translate(-50%, -4px) scale(1)', offset: .25 }, { opacity: 0, transform: 'translate(-50%, -14px) scale(1)' }], { duration: 480, easing: 'ease-out' });
+  callAnim = el.animate([{ opacity: 1, transform: 'scale(1.08)' }, { opacity: 1, transform: 'translateY(-3px)', offset: .3 }, { opacity: 0, transform: 'translateY(-12px)' }], { duration: 560, easing: 'ease-out' });
 }
 
 /* A word with its five echoes behind it. */
@@ -536,17 +552,18 @@ function labelKeys() {
 function placeLabels() {
   const box = $('labels');
   if (!stage?.cam || box.hidden) return;
-  const y = Math.min(stage.h - 16, stage.project(0, -.19)[1]);
-  [...box.children].forEach((s, i) => { const [x] = stage.project(stage.laneX(i), -.19); s.style.left = x + 'px'; s.style.top = y + 'px'; });
+  const low = -stage.lip - .055, y = Math.min(stage.h - 16, stage.project(0, low)[1]);
+  [...box.children].forEach((s, i) => { const [x] = stage.project(stage.laneX(i), low); s.style.left = x + 'px'; s.style.top = y + 'px'; });
 }
 function keyText() {
   const K = lanesNow(), cap = t => { const k = document.createElement('kbd'); k.textContent = t; return k; }, caps = () => keyNames(K).flatMap(n => [cap(n), ' ']);
   $('keyline').replaceChildren(...{
     touch: () => [`${K} lanes. Tap them as the notes land, and hold the long ones.`],
     guitar: () => [`${K} frets, ${FRETS[0]} to ${FRETS[K - 1]}. Hold the fret and strum as the note lands.`],
-    pad: () => [`${K} lanes. Choose which button plays which in Controls and timing.`],
+    pad: () => [`${K} lanes. Choose which button plays which in the settings.`],
     keys: () => [`${K} lanes: `, ...caps(), strumKeys ? 'and strum with Enter' : ''],
   }[hands]());
+  $('p-hint').textContent = hands === 'guitar' ? `${K} frets, ${FRETS[0]} to ${FRETS[K - 1]}. Hold and strum as the note lands.` : `${K} circles. Tap them as the notes land, and hold the long ones.`;
   $('keynow').replaceChildren(`${level().name} has ${K} lanes: `, ...caps(), strumKeys ? ' Strum with Enter or the arrows.' : ' Space spends your charge.');
 }
 
@@ -589,6 +606,12 @@ addEventListener('keydown', e => {
     if (!e.repeat || (mode !== 'play' && !typed.startsWith('lane'))) role(typed, true, perf, typist);
     return;
   }
+  if (mode === 'cal' && code !== 'Escape') {
+    if (code === 'Tab' || cal.step === 'start' || document.activeElement !== document.body) return;      // the buttons work as usual
+    e.preventDefault();
+    if (!e.repeat) calTap(perf);
+    return;
+  }
   if (code === 'Escape' || (code === 'KeyP' && (mode === 'play' || mode === 'paused'))) {
     e.preventDefault();
     if (!e.repeat) mode === 'paused' && !wondering && $('tuner').hidden ? resume() : stepBack();
@@ -613,34 +636,43 @@ addEventListener('keyup', e => {
 });
 addEventListener('blur', () => { held.clear(); typist.down.clear(); if (song && !prefs.bot) for (let i = 0; i < song.take.lanes; i++) act('lane' + i, false, performance.now()); });
 
-const fingers = new Map();
-function laneAt(x, y) {
-  const { cx, half, horizon, head } = stage.cam, w = clamp((head - horizon) / Math.max(1, y - horizon), .86, 2.6);
-  const v = (x - cx) * w / half;
-  return Math.abs(v) > 1.3 || y < horizon + (head - horizon) * .35 ? -1 : clamp(Math.floor((v * .5 + .5) * stage.lanes), 0, stage.lanes - 1);
+const fingers = new Map();     // pointer id: the lanes it holds down
+/* Which lane is a finger on? `other` is the neighbour, if the finger is close to the line between them, or -1. */
+function underFinger(x, y) {
+  const K = stage.lanes, { cx, half, horizon, head } = stage.cam, w = clamp((head - horizon) / Math.max(1, y - horizon), .78, 2.6), p = (x - cx) * w / half;
+  if (thumbs.length && Math.abs(p) > 1.02) return thumbAt(x, y);
+  if (Math.abs(p) > 1.3 || y < horizon + (head - horizon) * .35) return null;
+  const v = clamp((p * .5 + .5) * K, 0, K - .001), lane = Math.floor(v), f = v - lane, other = f < .27 ? lane - 1 : f > .73 ? lane + 1 : -1;
+  return { lane, other: other < K ? other : -1 };
+}
+/* Glass has no edges to feel. So close to that line, the lane with a note due gets the finger, and a chord gets it on both. */
+function lanesFor({ lane, other }, perf) {
+  if (other < 0) return [lane];
+  const t = songTime(perf) - prefs.hit / 1000, due = l => song.take.nearest(t, n => n.lane === l), a = due(lane), b = due(other);
+  return a && b && a.t === b.t ? [lane, other] : b && !a ? [other] : [lane];
+}
+function lift(id, perf) {
+  const lanes = fingers.get(id) || [], still = [...fingers].filter(([k]) => k !== id).flatMap(([, l]) => l);
+  fingers.delete(id);
+  for (const l of lanes) if (!still.includes(l)) act('lane' + l, false, perf);
 }
 $('stage').addEventListener('pointerdown', e => {
   if (mode !== 'play') return;
   e.preventDefault();
-  const lane = laneAt(e.clientX, e.clientY);
-  if (lane < 0) return;
-  $('stage').setPointerCapture?.(e.pointerId);
-  fingers.set(e.pointerId, lane);
-  act('lane' + lane, true, e.timeStamp || performance.now(), 'touch');
+  const perf = e.timeStamp || performance.now(), spot = underFinger(e.clientX, e.clientY);
+  if (!spot) return;
+  const lanes = lanesFor(spot, perf);
+  fingers.set(e.pointerId, lanes);
+  for (const l of lanes) act('lane' + l, true, perf, 'touch');
+  try { $('stage').setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ }
 });
 $('stage').addEventListener('pointermove', e => {
-  if (!fingers.has(e.pointerId)) return;
-  const was = fingers.get(e.pointerId), lane = laneAt(e.clientX, e.clientY);
-  if (lane === was || lane < 0) return;
-  const t = e.timeStamp || performance.now();
-  if (![...fingers].some(([id, l]) => id !== e.pointerId && l === was)) act('lane' + was, false, t);
-  fingers.set(e.pointerId, lane); act('lane' + lane, true, t, 'touch');
+  const was = fingers.get(e.pointerId), spot = was && underFinger(e.clientX, e.clientY), perf = e.timeStamp || performance.now();
+  if (!spot || was.includes(spot.lane) || was.includes(spot.other)) return;
+  lift(e.pointerId, perf);
+  fingers.set(e.pointerId, [spot.lane]); act('lane' + spot.lane, true, perf, 'touch');
 });
-for (const ev of ['pointerup', 'pointercancel']) $('stage').addEventListener(ev, e => {
-  if (!fingers.has(e.pointerId)) return;
-  const lane = fingers.get(e.pointerId); fingers.delete(e.pointerId);
-  if (![...fingers.values()].includes(lane)) act('lane' + lane, false, e.timeStamp || performance.now());
-});
+for (const ev of ['pointerup', 'pointercancel']) $('stage').addEventListener(ev, e => lift(e.pointerId, e.timeStamp || performance.now()));
 $('stage').addEventListener('contextmenu', e => { if (mode === 'play') e.preventDefault(); });
 
 /* Setting your own keys or gamepad buttons: ask for each lane in turn. */
@@ -675,20 +707,22 @@ function endBinding(save) {
 
 const SLIDERS = {
   speed: v => v === 1 ? 'Standard speed.' : v > 1 ? `${Math.round((v - 1) * 100)}% faster. Notes are spread further apart.` : `${Math.round((1 - v) * 100)}% slower.`,
-  hit: v => v === 0 ? 'No correction. The results screen can work this out for you.' : `Hits that land ${Math.abs(v)} ms ${v > 0 ? 'late' : 'early'} count as dead on.`,
+  hit: v => v === 0 ? 'No correction. The results screen can suggest one too.' : `Hits that land ${Math.abs(v)} ms ${v > 0 ? 'late' : 'early'} count as dead on.`,
   sync: v => v === 0 ? 'If notes reach the head before you hear them, as with some wireless headphones, slide right.' : `Notes arrive ${Math.abs(v)} ms ${v > 0 ? 'later' : 'sooner'}.`,
   vol: () => '',
+  lean: v => `${v} degrees. ${v < 18 ? 'A nudge is enough.' : v > 28 ? 'Give it a good swing.' : 'A quick tip of the wrists.'}`,
 };
-const TICKS = ['strum', 'muffle', 'video', 'full', 'bot'];
+const TICKS = ['strum', 'muffle', 'video', 'full', 'bot', 'tilt', 'buzz'];
 function syncSettings() {
   for (const k in SLIDERS) { $('s-' + k).value = prefs[k]; const t = $('t-' + k); if (t) t.textContent = SLIDERS[k](prefs[k]); }
   for (const k of TICKS) $('s-' + k).checked = prefs[k];
+  $('calnow').textContent = prefs.hit || prefs.sync ? `Notes come ${prefs.sync ? Math.abs(prefs.sync) + ' ms ' + (prefs.sync > 0 ? 'later' : 'sooner') : 'as they are'}, and hits ${lateness(prefs.hit)} count as dead on.` : 'Nothing set yet. If notes, sound and hands disagree, start here.';
   keyText();
 }
 for (const k in SLIDERS) $('s-' + k).addEventListener('input', e => { prefs[k] = +e.target.value; keep(); syncSettings(); if (k === 'vol') deck.volume(prefs.vol); });
-for (const k of TICKS) $('s-' + k).addEventListener('change', e => { prefs[k] = e.target.checked; keep(); if (k === 'strum') { strumKeys = prefs.strum; inHand(hands, true); } syncSettings(); });
-const openSettings = () => { syncSettings(); $('settings').hidden = false; $('settings').scrollTop = 0; $('closeset').focus({ preventScroll: true }); spare(); };
-const closeSettings = () => { $('settings').hidden = true; $('openset').focus({ preventScroll: true }); };
+for (const k of TICKS) $('s-' + k).addEventListener('change', e => { prefs[k] = e.target.checked; keep(); if (k === 'strum') { strumKeys = prefs.strum; inHand(hands, true); } if (k === 'tilt') askTilt(); if (k === 'buzz') buzz(30); syncSettings(); });
+const openSettings = () => { askTilt(); settle(); syncSettings(); $('settings').hidden = false; showTilt(); $('settings').scrollTop = 0; $('closeset').focus({ preventScroll: true }); spare(); };
+const closeSettings = () => { $('settings').hidden = true; $(PHONE ? 'k-set' : 'openset').focus({ preventScroll: true }); };
 
 /* ---- the title screen ------------------------------------------------------------------- */
 
@@ -700,8 +734,8 @@ function levelPicker(box, id) {
 }
 function setLevel(k) {
   prefs.level = k; keep();
-  for (const id of ['l-', 'sl-']) $(id + k).checked = true;
-  keyText(); showBests();
+  for (const id of ['l-', 'sl-', 'pl-']) { const b = $(id + k); if (b) b.checked = true; }
+  keyText(); showBests(); if (PHONE) showTape();
 }
 const nextLevel = () => { const all = Object.keys(LEVELS); setLevel(all[(all.indexOf(prefs.level) + 1) % all.length]); };
 
@@ -723,7 +757,9 @@ function buildTitle() {
     for (const s of pads.values()) recognise(s);
     keep(); keyText();
   };
-  $('w-full').hidden = !(TOUCH && document.fullscreenEnabled);
+  $('calstart').onclick = $('calopen').onclick = openCal;
+  $('calzero').onclick = () => { prefs.hit = prefs.sync = 0; keep(); syncSettings(); };
+  $('w-full').hidden = !document.fullscreenEnabled;
   $('pause').onclick = toggle;
   $('vu').onclick = () => act('push', true, performance.now());
   $('vu').addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { e.preventDefault(); act('push', true, performance.now()); } });
@@ -736,18 +772,22 @@ function buildTitle() {
 buildTitle();
 buildShelf();
 buildInstruments();
+buildPocket();
+buildCal();
 syncSettings();
 guitarNews();
 try {
   stage = new Stage($('stage'));
-  stage.setLanes(5);
+  stage.setLanes(5, true);
   stage.resize(); stage.look(camera(stage.w, stage.h));
   addEventListener('resize', () => requestAnimationFrame(placeLabels));
   setInterval(placeLabels, 400);
   requestAnimationFrame(frame);
   watchPads();
+  showPocket();
 } catch (e) {
   console.error(e);
   $('title').querySelector('.lead').textContent = 'Slapback needs WebGL 2 to draw the tape, and this browser has it switched off. Turn on hardware acceleration or try another browser.';
-  for (const id of ['songs', 'other', 'axebox']) $(id).hidden = true;
+  for (const id of ['songs', 'other', 'axebox', 'keys']) $(id).hidden = true;
+  $('p-hint').textContent = $('title').querySelector('.lead').textContent;
 }
