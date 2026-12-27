@@ -2,10 +2,8 @@
  *  THE LISTENER
  *  Sound goes in as raw samples, notes come out.
  *
- *  The same code charts a live browser tab and a file on disk. It never
- *  needs the whole song: it decides each stretch of the chart using a few
- *  seconds of sound on either side, which is exactly what the tape delay
- *  buys us in live play.
+ *  It never needs the whole song: it decides each stretch of the chart
+ *  using a few seconds of sound on either side.
  *
  *  Steps, in order:
  *    1. A spectrum every 10 ms, squeezed into log spaced bands.
@@ -168,7 +166,7 @@ class Listener {
       now[b] = s / (edges[b + 1] - edges[b]);
       if (now[b] > top) top = now[b];
     }
-    // Slow automatic gain, so a quiet YouTube volume slider charts like a loud one.
+    // Slow automatic gain, so a quiet recording charts like a loud one.
     this.peak = Math.max(top, this.peak * 0.9993, 0.05);
     const g = 900 / this.peak;
 
@@ -209,7 +207,7 @@ class Listener {
 
   /* ---- attacks ----------------------------------------------------- */
 
-  /* `heard` is the frame we may look up to. In live play that is simply the newest one. */
+  /* `heard` is the frame we may look up to. */
   findHits(heard = this.flux.n) {
     const F = this.flux.a, n = heard, REACH = 3, AVG = 12;
     for (let i = Math.max(this.picked, AVG); i < n - AVG; i++) {
