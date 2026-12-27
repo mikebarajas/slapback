@@ -122,7 +122,7 @@ const progress = (v, text) => { $('bar').firstChild.style.width = v * 100 + '%';
 function stepBack() {
   if (binding) endBinding(false);
   else if (!$('tuner').hidden) endTuning();
-  else if (mode === 'title' && !$('card').hidden) $('cardrow').querySelector('.back').click();
+  else if (wondering) $('cardrow').querySelector('.back').click();
   else if (!$('settings').hidden) closeSettings();
   else if (shelfUp()) closeShelf();
   else if (mode === 'play') pause();
@@ -239,9 +239,9 @@ function pause() {
   const now = performance.now();
   song.held = { perf: now, t: songTime(now) };
   deck.brake(); deck.wobble(0);
-  go('paused');
-  card('Tape stopped', 'It rewinds a little when you carry on.', [['Carry on', resume, 'main'], ['Start over', () => { fillScreen(); startBuffer(song); }], ['New song', newSong, 'back']]);
+  go('paused'); pauseCard();
 }
+const pauseCard = () => card('Tape stopped', 'It rewinds a little when you carry on.', [['Carry on', resume, 'main'], ['Start over', () => { fillScreen(); startBuffer(song); }], ['New song', newSong, 'back']]);
 async function resume() {
   fillScreen();
   await Promise.race([deck.power(), wait(400)]);
@@ -591,7 +591,7 @@ addEventListener('keydown', e => {
   }
   if (code === 'Escape' || (code === 'KeyP' && (mode === 'play' || mode === 'paused'))) {
     e.preventDefault();
-    if (!e.repeat) mode === 'paused' ? resume() : stepBack();
+    if (!e.repeat) mode === 'paused' && !wondering && $('tuner').hidden ? resume() : stepBack();
     return;
   }
   if (shelfUp() && $('card').hidden && /^Arrow(Up|Down)$/.test(code) && e.target.type !== 'radio') { e.preventDefault(); return moveTo(code === 'ArrowUp' ? -1 : 1, e.repeat); }
