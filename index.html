@@ -3,28 +3,32 @@
   SLAPBACK
   A guitar rhythm game that writes its own charts by listening.
 
-  To play YouTube, open the site in Chrome or Edge on a computer. No build step: edit a file and reload.
-  To change what is on the song shelf, edit the table at the top of js/shelf.js. One line is one song.
+  No build step: edit a file and reload.
+  The songs stream from the Internet Archive. To change what is on the shelf, edit js/songs.js. One line is one song.
 
   This file      markup and styles, each screen with its own
   js/listener    sound in, notes out: attacks, beat, pitch, charting (LEVELS holds the difficulty settings)
   js/housetrack  "Slack Tide", an original tune played by code
   js/stage       WebGL drawing of the tape and everything on it
-  js/deck        sound routing, the 8 second delay, the clock, the delayed video
+  js/deck        sound routing, the clock, the whammy
   js/take        rules and scoring
-  js/shelf       the ready made YouTube songs, and the second tab they live in
-  js/app         menus, input and the main loop
+  js/songs       the songs on the shelf, who made them, and their licenses
+  js/shelf       picking a song and fetching it
+  js/guitar      guitar controllers and gamepads: tuning up, menus, tilt and whammy
+  js/app         menus, keys, touch and the main loop
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Slapback</title>
-<meta name="description" content="A guitar rhythm game that writes its own charts by listening. Pick a classic rock or metal video on YouTube, open an audio file, or play the built in surf instrumental.">
+<meta name="description" content="A guitar rhythm game that writes its own charts by listening. Rock and metal songs that are free to play, on a phone, a keyboard or a guitar controller.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Typefaces: Shrikhand and Archivo, both under the SIL Open Font License. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@100..900&family=Shrikhand&display=swap">
+<meta name="theme-color" content="#0e3a40">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230e3a40'/%3E%3Cg transform='skewX(-15)'%3E%3Cpath d='M9 6h4v20H9z' fill='%23ec4a2f'/%3E%3Cpath d='M14 6h4v20h-4z' fill='%23f7a420'/%3E%3Cpath d='M19 6h4v20h-4z' fill='%23fbeecb'/%3E%3Cpath d='M24 6h4v20h-4z' fill='%2337bfae'/%3E%3Cpath d='M29 6h4v20h-4z' fill='%23f087bd'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 /* Palette: a 1970s blank tape box. Petrol ground, five stripes, brown oxide for the tape itself. */
 :root {
@@ -93,16 +97,10 @@ h2 { font: 700 18px/1.25 var(--body); }
 .levels input:checked + label::before { background: var(--c); border-color: var(--c); }
 .levels input:focus-visible + label { outline: 3px solid var(--bone); outline-offset: 3px; }
 #keyline { margin-top: 10px !important; }
+#songs .row .fine { flex: 1 1 150px; }
+#axebox { gap: 0 14px; }
+#axebox .link { flex: none; }
 kbd { display: inline-block; min-width: 1.75em; padding: 1px 7px; border-radius: 4px; background: var(--bone); color: var(--ink); font: 700 14px/1.6 var(--body); text-align: center; }
-#tube .row .fine { flex: 1 1 150px; }
-.field { flex: 1 1 180px; height: 48px; padding: 0 12px; border: 0; border-bottom: 3px solid var(--sea); background: #ffffff12; color: var(--bone); font: 500 16px var(--body); border-radius: 0; }
-.field::placeholder { color: #9dbab5; }
-.field:focus { outline: 0; border-color: var(--gold); background: #ffffff1c; }
-#say { color: var(--gold); font-weight: 600; }
-#say:empty { display: none; }
-ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: s; }
-ol.steps > li { counter-increment: s; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 8px; align-items: center; }
-ol.steps > li::before { content: counter(s); font: 400 27px/1 var(--display); color: var(--gold); }
 @media (min-width: 860px), (min-width: 560px) and (max-height: 480px) {
   #title .panel { margin: 0 0 0 max(5vw, 32px); padding: 16px 0; width: min(43vw, 500px); min-height: 100%; background: none; display: flex; flex-direction: column; justify-content: center; }
   #title .panel > * + * { margin-top: clamp(12px, 2.3vh, 24px); }
@@ -115,7 +113,7 @@ ol.steps > li::before { content: counter(s); font: 400 27px/1 var(--display); co
   #title h1 { --size: min(9.2vw, 14vh); margin-bottom: -10px; }
   #title .lead { font-size: 19px; }
   #title .slab { padding: 12px 20px; } #title .slab > * + * { margin-top: 8px; }
-  #title ol.steps { gap: 6px; } #title .levels label, #title button, #title .btn { min-height: 44px; }
+  #title .levels label, #title button, #title .btn { min-height: 44px; }
   #otherhead { margin-bottom: 6px !important; }
 }
 </style>
@@ -130,120 +128,88 @@ ol.steps > li::before { content: counter(s); font: 400 27px/1 var(--display); co
     </fieldset>
     <p id="keyline" class="fine"></p>
 
-    <section id="tube" class="slab" hidden>
-      <h2>Play a YouTube video</h2>
-      <ol class="steps">
-        <li><div class="row"><button id="shelfopen" class="main">Pick a song</button><span class="fine" id="shelfsize"></span></div></li>
-        <li><div class="row"><button id="plug">Plug in the tab</button><span class="fine">so Slapback can hear it</span></div></li>
-      </ol>
-      <p id="say" role="status"></p>
-      <p class="fine">When the browser lists your tabs, leave the audio switched on. You hear the song 8 seconds late. The chart gets written in the gap.</p>
-    </section>
-
-    <section id="notube" class="slab" hidden>
-      <h2 id="nohead">YouTube needs a computer</h2>
-      <p id="nowhy" class="fine"></p>
-      <div class="row"><button id="save" hidden>Save the desktop copy</button><button id="browse">See the songs</button></div>
+    <section id="songs" class="slab">
+      <div class="row"><button id="shelfopen" class="main">Pick a song</button><span class="fine" id="shelfsize"></span></div>
     </section>
 
     <section id="other">
-      <h2 id="otherhead" style="margin-bottom:10px">Or play something right here</h2>
+      <h2 id="otherhead" style="margin-bottom:10px">Or play something else</h2>
       <div class="row">
         <button id="house">House track</button>
         <span><input type="file" id="file" accept="audio/*,video/*"><label class="btn" for="file">Your own file</label></span>
         <button class="link" id="openset" style="margin-left:6px">Controls and timing</button>
       </div>
     </section>
+
+    <div id="axebox" class="row"><p id="axeline" class="fine" role="status"></p><button class="link" id="tunein" hidden>Tune up</button></div>
   </div>
 </main>
 
 <!-- ------------------------------ the song shelf ------------------------------ -->
 <style>
-/* This page, opened a second time as #shelf. It scrolls as a normal page so the Back button finds its place again. */
-body.shelving, html:has(body.shelving) { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
-body.shelving > #room { position: fixed; --fold: 210px; }
-body.shelving > #stage { display: none; }
-#shelf { position: relative; max-width: 1920px; margin: 0 auto; padding: 26px clamp(16px, 2.6vw, 44px) 56px; }
-#shelf h1 { --size: clamp(44px, 5.4vw, 76px); margin: 0; }
-#shelfhead { display: grid; gap: 12px 32px; align-items: center; }
-#finder .field { flex-basis: 250px; height: 52px; font-size: 17px; }
-#fetch { min-width: 168px; }
-#plugnote { font-weight: 600; font-size: 17px; line-height: 1.4; max-width: 34em; }
-#plugnote.on { color: var(--gold); }
-#shelftools { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; }
-#shelflevels { flex: 1 1 330px; max-width: 440px; }
+#shelf { position: absolute; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; padding: 14px clamp(16px, 2.6vw, 44px) 56px; background: linear-gradient(#14474e, #0e3a40 320px); }
+#shelf > * { max-width: 1480px; margin-inline: auto; }
+#shelfhead { display: grid; grid-template-columns: 1fr auto; gap: 6px 24px; align-items: center; }
+#shelfback { justify-self: start; }
+#lucky { grid-area: 1 / 2; margin-right: -7px; }
+#shelf h1 { --size: clamp(40px, 11vw, 76px); grid-column: 1 / -1; margin: 0; }
+#shelflevels { grid-column: 1 / -1; }
 #shelflevels legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#racks { display: grid; gap: 20px; margin-top: 22px; }
-.rack { background: #06211fb0; padding: 18px 18px 14px; }
-.rack.bare { display: none; }
+#axehelp { grid-column: 1 / -1; color: var(--gold); font-weight: 600; display: none; }
+.axe #axehelp { display: block; }
+#racks { display: grid; gap: 20px; margin-top: 20px; }
+.rack { background: #06211fb0; padding: 18px 16px 14px; }
 .rack h2 { font: 400 30px/1.1 var(--display); }
-/* Tapes seen from the spine. Paper for rock, black and silver for metal. The slanted band is the decade. */
-.tapes { list-style: none; margin: 14px 0 0; padding: 0; columns: 236px; column-gap: 14px; }
-.tapes li { break-inside: avoid; padding-bottom: 4px; }
-.tapes a { position: relative; isolation: isolate; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 5px; align-items: baseline; padding: 6px 11px 7px 46px; border-radius: 3px; text-decoration: none; color: var(--ink); background: linear-gradient(#fffdf4, var(--bone) 5px calc(100% - 5px), #c9bb94); transition: transform .13s ease-out; }
-.tapes a::before { content: ""; position: absolute; z-index: -1; left: -8px; top: 0; bottom: 0; width: 42px; transform: skewX(-15deg); background: linear-gradient(90deg, var(--c) 0 30px, #0000 30px 34px, var(--c) 34px 38px, #0000 38px); }
-.tapes b { grid-column: 1 / -1; font-weight: 700; font-size: 15.5px; line-height: 1.25; text-wrap: balance; }
-.tapes span, .tapes em, .tapes i { font-style: normal; font-size: 13.5px; line-height: 1.3; }
-.tapes span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #4a4334; }
-.tapes em:empty { display: none; }
-.tapes i { grid-column: 3; }
-.tapes em { margin-right: 6px; font-weight: 700; color: #a3301b; font-variant-numeric: tabular-nums; }
-.tapes i { color: #4a4334; font-variant-numeric: tabular-nums; }
-.metal .tapes a { color: #eef0f4; background: linear-gradient(#5b5c63, #19181b 5px calc(100% - 5px), #000); }
-.metal .tapes span, .metal .tapes i { color: #b4b8c1; }
-.metal .tapes em { color: var(--gold); }
-.tapes a:hover, .tapes a:focus-visible { transform: translateX(12px); }
-.tapes a:focus-visible { outline-offset: 1px; }
-#nomatch { margin-top: 26px; font-size: 18px; }
-#shelf.browse { position: absolute; inset: 0; z-index: 5; max-width: none; overflow-y: auto; overscroll-behavior: contain; padding-top: 18px; background: linear-gradient(#14474e, #0e3a40 320px); }
-#shelf.browse #finder { position: sticky; }
-.browse #shelfhead { display: contents; }
-.browse #finder { top: -18px; z-index: 1; flex-wrap: nowrap; margin: 6px -16px 10px; padding: 10px 16px; background: #0f3d44; }
-.browse #finder .field { flex-basis: 120px; }
-.browse #fetch { flex: none; min-width: 0; padding-inline: 20px; }
-#cue { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 24px; background: #06211ff7; overflow-y: auto; }
-#cue > div { display: grid; gap: 22px 40px; align-items: center; max-width: 860px; }
-#tapeart svg { display: block; width: min(420px, 100%); margin: 0 auto; }
-#cue h2 { font: 400 46px/1.05 var(--display); margin-bottom: 10px; }
-#cue p { font-size: 18px; line-height: 1.45; text-wrap: pretty; }
-#cue p + p { margin-top: 8px; }
-#cue .row { margin-top: 18px; gap: 10px 20px; }
-#cue .hub { animation: turn 1.6s linear infinite paused; }
-#cue.rolling .hub { animation-play-state: running; }
-@keyframes turn { to { transform: rotate(360deg); } }
-@media (min-width: 760px) { #cue > div { grid-template-columns: 380px minmax(0, 1fr); } }
+/* Tapes seen from the spine. Paper for rock, black and silver for metal. The slanted band goes by artist. */
+.tapes { list-style: none; margin: 14px 0 0; padding: 0; columns: 250px; column-gap: 14px; }
+.tapes li { break-inside: avoid; padding-bottom: 5px; }
+.tape { width: 100%; min-height: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 5px; align-items: baseline; justify-content: stretch; text-align: left; padding: 7px 12px 8px 48px; border-radius: 3px; color: var(--ink); background: linear-gradient(#fffdf4, var(--bone) 5px calc(100% - 5px), #c9bb94); transition: transform .13s ease-out; }
+.tape::before, .tape:hover::before { inset: 0 auto 0 -8px; width: 43px; border: 0; background: linear-gradient(90deg, var(--c) 0 31px, #0000 31px 35px, var(--c) 35px 39px, #0000 39px); }
+.tape b { grid-column: 1 / -1; font-weight: 700; font-size: 16px; line-height: 1.25; text-wrap: balance; }
+.tape span, .tape em, .tape i { font: 500 14px/1.35 var(--body); }
+.tape span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #4a4334; }
+.tape em:empty { display: none; }
+.tape i { grid-column: 3; color: #4a4334; font-variant-numeric: tabular-nums; }
+.tape em { margin-right: 6px; font-weight: 700; color: #a3301b; font-variant-numeric: tabular-nums; }
+.metal .tape { color: #eef0f4; background: linear-gradient(#5b5c63, #19181b 5px calc(100% - 5px), #000); }
+.metal .tape span, .metal .tape i { color: #b4b8c1; }
+.metal .tape em { color: var(--gold); }
+.tape:focus-visible, .padded .tape:focus { transform: translateX(10px); outline: 3px solid var(--gold); outline-offset: 1px; }
+@media (hover: hover) { .tape:hover { transform: translateX(10px); } }
+@media (max-height: 480px) and (min-width: 560px) {
+  #shelfhead { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  #shelf h1 { --size: 34px; } #shelf h1, #shelflevels { grid-column: auto; } #lucky { grid-area: auto; }
+}
+#credits { margin-top: 26px; padding: 0 2px; }
+#credits p, #credits li { max-width: 74ch; }
+#credits p + ul { margin: 10px 0 0; padding: 0 0 0 18px; }
+#credits li { padding: 5px 0; }
+#credits a, #credit a { color: var(--bone); text-underline-offset: 3px; }
 @media (min-width: 900px) { #racks { grid-template-columns: 1fr 1fr; } }
-@media (min-width: 1180px) { #shelfhead { row-gap: 6px; grid-template-columns: auto minmax(0, 1fr); } #shelfhead > :nth-child(even) { justify-self: end; width: 100%; max-width: 620px; } #shelftools { justify-content: flex-end; } }
+@media (min-width: 900px) and (min-height: 481px) {
+  #shelfhead { grid-template-columns: auto minmax(0, 1fr) 420px auto; }
+  #shelf h1, #shelflevels { grid-column: auto; } #lucky { grid-area: auto; }
+  #shelf h1 { --size: clamp(40px, 4.4vw, 60px); }
+}
 </style>
 <main id="shelf" hidden>
   <div id="shelfhead">
+    <button id="shelfback" class="link">Back</button>
     <h1 class="echo" id="shelfname">The song shelf</h1>
-    <form id="finder" class="row">
-      <input id="find" class="field" type="text" aria-label="Find a song or paste a YouTube link" placeholder="Find a song, or paste any YouTube link" autocomplete="off" spellcheck="false"><button id="fetch" type="button">Open YouTube</button>
-    </form>
-    <p id="plugnote" role="status"></p>
-    <div id="shelftools">
-      <fieldset id="shelflevels" class="levels" hidden><legend>Level</legend></fieldset>
-      <button id="shuffle">Shuffle everything</button>
-    </div>
+    <fieldset id="shelflevels" class="levels"><legend>Level</legend></fieldset>
+    <button id="lucky">Surprise me</button>
+    <p id="axehelp">Strum to move, green to play, red to go back, yellow for the level.</p>
   </div>
   <div id="racks">
-    <section class="rack"><h2>Classic rock</h2><p class="fine">Type I tape. Warm, and a little worn.</p><ol class="tapes" id="rock"></ol></section>
-    <section class="rack metal"><h2>Metal</h2><p class="fine">Type IV tape, which really was sold as metal.</p><ol class="tapes" id="metal"></ol></section>
+    <section class="rack"><h2>Rock</h2><ol class="tapes" id="rock"></ol></section>
+    <section class="rack metal"><h2>Metal</h2><ol class="tapes" id="metal"></ol></section>
   </div>
-  <p id="nomatch" hidden>That one is not on the shelf. Press Enter and YouTube will look for it.</p>
+  <section id="credits" class="fine">
+    <h2>Who made these</h2>
+    <p>All of these were shared by the people who made them. The songs play unchanged, from the Internet Archive. The notes are written by this page. If a song is ShareAlike, so are its notes.</p>
+    <ul id="records"></ul>
+  </section>
 </main>
-<section id="cue" hidden>
-  <div>
-    <div id="tapeart"></div>
-    <div>
-      <h2>Cued up</h2>
-      <p>Go back to the Slapback tab and press Plug in the tab. When the browser asks which one, choose Slapback shelf.</p>
-      <p>The song starts by itself.</p>
-      <div class="row"><button id="uncue">Pick another</button><button id="uncued" class="link">Open it on YouTube now</button></div>
-    </div>
-  </div>
-</section>
 
 <!-- ------------------------------ playing ------------------------------ -->
 <style>
@@ -271,17 +237,17 @@ body.shelving > #stage { display: none; }
 #corner button { min-height: 44px; padding: 6px 20px; font-size: 15px; --skin: #092a2fc4; }
 #song, #streak, #vuline { text-shadow: 0 1px 4px #000b; }
 #call { position: absolute; left: 50%; top: 0; font: 400 34px/1 var(--display); color: var(--bone); text-shadow: .05em .08em 0 var(--hue, var(--cherry)); white-space: nowrap; opacity: 0; will-change: transform, opacity; }
-#card { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; pointer-events: none; }
+#card { position: absolute; inset: 0; z-index: 6; overflow-y: auto; display: grid; place-items: center; padding: 20px; pointer-events: none; }
 #card.dim { background: #06211fb0; pointer-events: auto; }
 #card > div { pointer-events: auto; max-width: 470px; min-width: min(320px, 100%); background: var(--deep); padding: 24px 26px; }
 #card h2 { font: 400 32px/1.05 var(--display); margin-bottom: 10px; }
 #card .row { margin-top: 18px; }
+#cardart { margin: 0 0 18px; } #cardart svg { display: block; width: min(340px, 100%); margin: 0 auto; }
+#cardart .hub { animation: turn 1.6s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (max-height: 480px) { #cardart { display: none; } }
 #bar { height: 10px; margin-top: 16px; background: #ffffff1c; } #bar i { display: block; height: 100%; width: 0; background: var(--gold); }
 #count { position: absolute; left: 0; right: 0; text-align: center; font-weight: 700; font-size: 19px; line-height: 1.3; text-shadow: 0 1px 6px #000a; padding: 0 20px; }
-#toast { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); max-width: calc(100% - 28px); padding: 12px 24px 14px; background: #092a2fe8; text-align: center; animation: drop .25s ease-out; }
-#toast b { display: block; font: 400 28px/1.15 var(--display); }
-#toast span { font-size: 15px; color: var(--soft); }
-@keyframes drop { from { transform: translate(-50%, -14px); opacity: 0; } }
 @media (min-width: 860px) {
   #tally { left: max(3vw, 24px); top: auto; bottom: 9vh; }
   #wheels { font-size: clamp(26px, 2.5vw, 38px); padding: 4px; } #times { font-size: 72px; } #combo { flex-direction: row; align-items: baseline; height: 82px; gap: 14px; } #streak { font-size: 17px; }
@@ -301,14 +267,41 @@ body.shelving > #stage { display: none; }
     </svg>
     <div><b id="name"></b><span id="clock"></span></div>
   </div>
-  <div id="corner"><button id="mark" hidden>Restart score</button><button id="pause">Pause</button></div>
+  <div id="corner"><button id="pause">Pause</button></div>
   <div id="tally"><div id="wheels" aria-hidden="true"></div><div id="combo"><span id="times"></span><span id="streak"></span></div></div>
   <button id="vu" aria-label="Saturate"><svg viewBox="0 0 240 136" id="meter" aria-hidden="true"></svg><span id="vuline"></span></button>
   <div id="call" aria-hidden="true"></div>
   <div id="count" role="status"></div>
-  <div id="toast" role="status" hidden><b></b><span></span></div>
 </section>
-<section id="card" hidden><div><h2 id="cardhead"></h2><p id="cardtext"></p><div id="bar" hidden><i></i></div><div class="row" id="cardrow"></div></div></section>
+<section id="card" hidden><div><div id="cardart" hidden></div><h2 id="cardhead"></h2><p id="cardtext"></p><div id="bar" hidden><i></i></div><div class="row" id="cardrow"></div></div></section>
+
+<!-- ------------------------------ tuning up a guitar ------------------------------ -->
+<style>
+#tuner { position: absolute; inset: 0; z-index: 7; overflow-y: auto; display: grid; place-items: center; padding: 20px; background: #06211fd9; }
+#tuner > div { width: min(470px, 100%); background: var(--deep); padding: 24px 26px; }
+#tuner h2 { font: 400 40px/1.05 var(--display); }
+#tunetext { font-size: 22px; line-height: 1.3; font-weight: 700; margin-top: 12px; }
+#tunenote { margin-top: 8px; }
+#tunenote:empty { display: none; }
+#tuner .row { margin-top: 20px; }
+/* Five frets on a neck. The next one breathes, the ones it knows are lit. */
+#lamps { list-style: none; display: flex; gap: 6px; margin: 20px 0 0; padding: 12px 10px; background: linear-gradient(#3a2417, #1d110a); }
+#lamps li { flex: 1; height: 46px; transform: skewX(-15deg); background: var(--c); opacity: .22; }
+#lamps .on { opacity: 1; }
+#lamps .next { opacity: 1; animation: breathe 1.1s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity: .35; } }
+body.padded button:focus::before, body.padded input:focus { outline: 3px solid var(--bone); outline-offset: 3px; }
+body.padded .tape:focus::before { outline: 0; }
+</style>
+<section id="tuner" hidden>
+  <div>
+    <h2 id="tunehead"></h2>
+    <ul id="lamps" aria-hidden="true"></ul>
+    <p id="tunetext" role="status"></p>
+    <p id="tunenote" class="fine"></p>
+    <div class="row"><button id="tuneskip" class="back">Not now</button><button id="tuneagain" hidden>Tune again</button></div>
+  </div>
+</section>
 
 <!-- ------------------------------ results ------------------------------ -->
 <style>
@@ -342,7 +335,7 @@ body.shelving > #stage { display: none; }
     <div class="row">
       <button id="again" class="main">Another take</button><button id="home">New song</button><button id="fix" hidden></button>
     </div>
-    <p id="next" class="fine" hidden></p>
+    <p id="credit" class="fine" hidden></p>
   </div>
 </section>
 
@@ -366,27 +359,33 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 34px; background: lin
 <section id="settings" hidden>
   <div class="sheet">
     <h2>Controls and timing</h2>
+    <div class="set"><b>Guitar controller</b><p id="axenow" class="fine"></p>
+      <div class="row"><button id="tuneup">Tune up</button></div>
+      <p class="fine">Strum to move around the menus, green to pick, red to go back. In a song, lift the neck to saturate, and shake the whammy on long notes to charge the needle faster.</p></div>
     <div class="set"><b>Keys for this level</b><p id="keynow" class="fine"></p>
       <div class="row"><button id="bind">Set my own</button><button id="unbind">Use the usual keys</button></div>
-      <p class="fine">The number keys 1 to 5 always work too. Game controllers and USB guitars work: plug one in, press any button on it, then choose Set my own.</p></div>
-    <label class="tick"><input type="checkbox" id="s-strum"><span>Strum like a guitar<span class="fine">Hold the frets and strike with Enter, the up or down arrow, or a guitar's strum bar. Quick runs can be hammered without strumming.</span></span></label>
+      <p class="fine">The number keys 1 to 5 always work too. Set my own also takes the buttons of a gamepad.</p></div>
+    <label class="tick"><input type="checkbox" id="s-strum"><span>Strum on the keyboard<span class="fine">Hold the frets and strike with Enter or the up and down arrows. Quick runs can be hammered without strumming. Guitars always play this way.</span></span></label>
     <div class="set"><label for="s-speed">Tape speed</label><input type="range" id="s-speed" min="0.6" max="1.6" step="0.05"><p class="fine" id="t-speed"></p></div>
     <div class="set"><label for="s-hit">Hit timing</label><input type="range" id="s-hit" min="-150" max="150" step="1"><p class="fine" id="t-hit"></p></div>
     <div class="set"><label for="s-sync">Picture and sound</label><input type="range" id="s-sync" min="-300" max="300" step="5"><p class="fine" id="t-sync"></p></div>
     <div class="set"><label for="s-vol">Volume</label><input type="range" id="s-vol" min="0" max="1" step="0.01"></div>
     <label class="tick"><input type="checkbox" id="s-muffle"><span>Muffle the music when I miss</span></label>
-    <label class="tick" id="w-video"><input type="checkbox" id="s-video"><span>Show the video behind the tape</span></label>
+    <label class="tick" id="w-video"><input type="checkbox" id="s-video"><span>Show the picture when my own file is a video</span></label>
+    <label class="tick" id="w-full"><input type="checkbox" id="s-full"><span>Fill the whole screen while playing</span></label>
     <label class="tick"><input type="checkbox" id="s-bot"><span>Autoplay<span class="fine">Sit back and watch the chart play itself. Scores are not kept.</span></span></label>
     <div><button id="closeset" class="main">Done</button></div>
   </div>
 </section>
 
-<script src="js/listener.js"></script>
-<script src="js/housetrack.js"></script>
-<script src="js/stage.js"></script>
-<script src="js/deck.js"></script>
-<script src="js/take.js"></script>
-<script src="js/shelf.js"></script>
-<script src="js/app.js"></script>
+<script src="js/listener.js?v=49072385"></script>
+<script src="js/housetrack.js?v=2aa46f07"></script>
+<script src="js/stage.js?v=11131205"></script>
+<script src="js/deck.js?v=963dc7f3"></script>
+<script src="js/take.js?v=99a85862"></script>
+<script src="js/songs.js?v=39fe5d91"></script>
+<script src="js/shelf.js?v=a22cf15d"></script>
+<script src="js/guitar.js?v=dd2c6524"></script>
+<script src="js/app.js?v=7d62c6bd"></script>
 </body>
 </html>
